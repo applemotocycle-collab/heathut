@@ -142,7 +142,7 @@ textarea{min-height:104px;resize:vertical}
 .under{padding:24px 18px 32px}.tasks{margin-top:16px;gap:16px}
 .bdg{max-width:none;gap:16px}.bdg button{display:grid;grid-template-columns:84px minmax(0,1fr);gap:14px;align-items:center;text-align:start;padding:10px 14px;background:#fffaf0;border:2px solid #dcc9a1;border-radius:16px;font-size:17px;transition:transform .15s,border-color .15s}.bdg i{width:84px;margin:0}.bdg b{display:block;line-height:1.35}.bdg button:hover:not(:disabled){transform:translateY(-2px);border-color:#c39a5c}
 .foot{margin-top:24px}
-#tst{position:fixed;z-index:20;left:50%;top:7px;transform:translate(-50%,-12px);padding:10px 20px;border-radius:12px;background:var(--red);color:#fff;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100% - 24px);text-align:center}#tst.on{opacity:1;transform:translate(-50%,0)}.rdo{max-width:720px;margin-top:40px}
+#tst{position:fixed;z-index:20;left:50%;top:7px;transform:translate(-50%,-12px);padding:10px 20px;border-radius:12px;background:var(--red);color:#fff;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100% - 24px);text-align:center}#tst.inf{background:#16323a}#tst.on{opacity:1;transform:translate(-50%,0)}.rdo{max-width:720px;margin-top:40px}
 @media(max-width:860px) and (min-width:561px){.tasks{grid-template-columns:repeat(6,minmax(0,1fr))!important}.task{grid-column:span 2}.task:nth-child(4){grid-column:2/span 2}}
 @media(max-width:560px){.task:last-child{grid-column:1/-1;justify-self:center;width:calc(50% - 8px)}.bdg{grid-template-columns:1fr;gap:10px}.bdg button{grid-template-columns:64px minmax(0,1fr)}.bdg i{width:64px}}
 /* 整理筆記：影片與題目同欄對齊 */
@@ -378,7 +378,8 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let raf=0,stopRO=null;
-const run=f=>{cancelAnimationFrame(raf);let p=performance.now();const t=n=>{const d=Math.min(.05,(n-p)/1000);p=n;raf=requestAnimationFrame(t);f(d,n/1000)};raf=requestAnimationFrame(t)};
+/* 每秒約 30 格就夠，讓顯示卡有空檔；畫 3D 出錯時改用平面畫質，不讓畫面停住 */
+const run=f=>{cancelAnimationFrame(raf);let p=performance.now();const t=n=>{raf=requestAnimationFrame(t);if(n-p<25)return;const d=Math.min(.1,(n-p)/1000);p=n;try{f(d,n/1000)}catch(e){if(!V)throw e;console.error(e);flatten('3D 畫面出錯，已改用平面畫質')}};raf=requestAnimationFrame(t)};
 const halt=()=>{cancelAnimationFrame(raf);stopRO&&stopRO.disconnect();stopRO=null;if(V){V.off();V=null}};
 
 /* ---------- 音效（合成音，預設關閉） ---------- */
@@ -399,10 +400,16 @@ function scene(v){if(!v)return'<div class="scene fit" role="img" aria-label="雪
 
 /* ---------- Three.js 3D 檢視 ---------- */
 const T3=window.THREE,QK='heat-hut-q',TK='heat-hut-tier';let mode='high',tier=3;try{mode=localStorage.getItem(QK)||'high';tier=+(localStorage.getItem(TK)??3)}catch(e){}
-let ren=null,V=null,envT=null,PO=null;const PXU={value:600};
+let ren=null,V=null,envT=null,PO=null,hid=0,pick=0;
+/* 依裝置決定起始特效；上次 3D 執行中異常結束，這次就降一級 */
+const LK='heat-hut-live',T0=(navigator.hardwareConcurrency||8)<=4||(navigator.deviceMemory||8)<=4?1:matchMedia('(pointer:coarse)').matches?2:3,live=v=>{try{v?localStorage.setItem(LK,1):localStorage.removeItem(LK)}catch(e){}},setQ=m=>{mode=m;try{localStorage.setItem(QK,m)}catch(e){}};
+let note='';try{pick=+localStorage.getItem('heat-hut-pick')||0;if(localStorage.getItem(TK)==null)tier=T0;if(localStorage.getItem(LK)&&mode!='flat'){setQ(mode=='high'?'eco':'flat');note='上次 3D 沒有正常結束，已改用較省電的畫質'}live(0)}catch(e){}
+addEventListener('pagehide',()=>live(0));addEventListener('pageshow',()=>{if(V)live(1)});document.addEventListener('visibilitychange',()=>{hid++;live(!document.hidden&&V)});
+/* 改用平面畫質：丟棄舊的 3D 資源，之後切回來會重新建立 */
+function flatten(t){halt();const r=ren;ren=PO=envT=null;for(const o of[MC,TX])for(const k in o)delete o[k];setQ('flat');try{r&&r.dispose()}catch(e){}again();toast(t)}const PXU={value:600};
 if(!T3)mode='flat';
 const setTier=n=>{tier=n;try{localStorage.setItem(TK,n)}catch(e){}};
-function gl(){if(ren)return ren;try{ren=new T3.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});ren.domElement.className='g3';ren.shadowMap.type=T3.PCFSoftShadowMap;ren.info.autoReset=false;ren.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();mode='flat';again()});
+function gl(){if(ren)return ren;try{ren=new T3.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});ren.domElement.className='g3';ren.shadowMap.type=T3.PCFSoftShadowMap;ren.info.autoReset=false;ren.shadowMap.autoUpdate=false;{const r=ren;r.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();if(ren==r)flatten('3D 中斷了，已改用平面畫質')})}
  /* 小型攝影棚：金屬與釉面的反射來源 */
  const s=new T3.Scene(),b=new T3.BoxGeometry(1,1,1);[['#8fb3c0',0,0,-9,18,12,.2,.9],['#ffffff',-3,7,2,5,.2,5,7],['#ffffff',4,6.5,-2,3,.2,3,5],['#ffcf98',-9,1,2,.2,5,6,3.4],['#ffb070',2,-1,9,3,2,.2,2.2],['#24424f',0,-6,0,20,.2,20,.5],['#cfe2ea',9,2,3,.2,7,5,2]].forEach(([c,x,y,z,w,h,d,i])=>{const m=new T3.Mesh(b,new T3.MeshBasicMaterial({color:new T3.Color(c).multiplyScalar(i)}));m.position.set(x,y,z);m.scale.set(w,h,d);s.add(m)});envT=new T3.PMREMGenerator(ren).fromScene(s,.03).texture;
  const gx=ren.getContext();if(!(gx.getExtension('EXT_color_buffer_float')||gx.getExtension('EXT_color_buffer_half_float')))PO=false}catch(e){ren=null;mode='flat'}return ren}
@@ -545,17 +552,17 @@ const inst=(n,r,o={})=>{const m=new T3.InstancedMesh(new T3.SphereGeometry(r,o.l
 function view(host,el,o){if(mode=='flat'||!gl())return null;const s=new T3.Scene(),cam=new T3.PerspectiveCamera(o.fov||34,1.5,.5,130),v={s,cam,yaw:o.yaw||0,pit:o.pit??.16,dist:o.dist,at:new T3.Vector3(...o.at),lock:false,moved:false,ray:new T3.Raycaster(),px:{ao:.9,bloom:.42,...o.px}};
  host.prepend(ren.domElement);const hq=mode=='high';
  const hemi=new T3.HemisphereLight(o.sky||'#dfeefa',o.gnd||'#c9b9a8',(o.amb||1.7)*(hq&&tier>1&&PO!==false?.8:.7)),sun=new T3.DirectionalLight(o.sunC||'#fff1dd',(o.sun||2.1)*(hq&&tier>1&&PO!==false?1.12:.98));sun.position.set(...(o.sunP||[-6,11,9]));sun.shadow.mapSize.set(2048,2048);const e=o.sh||8;Object.assign(sun.shadow.camera,{left:-e,right:e,top:e,bottom:-e,near:1,far:40});sun.shadow.bias=-.0005;sun.shadow.normalBias=.028;sun.shadow.radius=2.4;s.add(hemi,sun);
- const T=()=>hq?tier:0,usePost=()=>T()>1&&PO!==false;
- const fit=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;const d=devicePixelRatio||1,pr=T()>2?Math.min(1.75,d):T()>0?Math.min(1.5,d):Math.min(hq?1.25:1,d);ren.setPixelRatio(pr);ren.setSize(w,h,false);cam.aspect=w/h;v.k=Math.max(1,(o.fitA||1.52)/cam.aspect);cam.updateProjectionMatrix();PXU.value=h*pr/(2*Math.tan(cam.fov*Math.PI/360));sun.castShadow=T()>0;ren.shadowMap.enabled=T()>0;if(usePost()&&post())PO.size(Math.round(w*pr),Math.round(h*pr))};fit();v.ro=new ResizeObserver(fit);v.ro.observe(host);
+ let sk=0;const T=()=>hq?tier:0,usePost=()=>T()>1&&PO!==false;
+ const fit=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;const d=devicePixelRatio||1;let pr=T()>2?Math.min(1.75,d):T()>0?Math.min(1.5,d):Math.min(hq?1.25:1,d);sk=0;pr=Math.min(pr,Math.sqrt([9e5,13e5,15e5,2e6][T()]/(w*h)));ren.setPixelRatio(pr);ren.setSize(w,h,false);cam.aspect=w/h;v.k=Math.max(1,(o.fitA||1.52)/cam.aspect);cam.updateProjectionMatrix();PXU.value=h*pr/(2*Math.tan(cam.fov*Math.PI/360));sun.castShadow=T()>0;ren.shadowMap.enabled=T()>0;if(usePost()&&post())PO.size(Math.round(w*pr),Math.round(h*pr))};fit();v.ro=new ResizeObserver(fit);v.ro.observe(host);
  let px,py,dn=false;const D=e=>{dn=true;v.moved=false;px=e.clientX;py=e.clientY},P=e=>{if(!dn||v.lock||!e.buttons)return;const a=e.clientX-px,b=e.clientY-py;if(!v.moved&&Math.hypot(a,b)<7)return;v.moved=v.own=true;v.yaw=Math.max(-(o.lim||.7),Math.min(o.lim||.7,v.yaw-a*.006));v.pit=Math.max(.02,Math.min(.7,v.pit+b*.005));px=e.clientX;py=e.clientY},U=()=>{dn=false;v.lock=false};
  el.addEventListener('pointerdown',D);el.addEventListener('pointermove',P);addEventListener('pointerup',U);addEventListener('pointercancel',U);
  const p=new T3.Vector3();v.proj=(x,y,z)=>{p.set(x,y,z).project(cam);return[(p.x+1)/2*LW,(1-p.y)/2*LH]};
  v.hit=(e,objs)=>{const r=el.getBoundingClientRect();v.ray.setFromCamera(new T3.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);return v.ray.intersectObjects(objs,true)};
  v.cam3=()=>{const d=v.dist*v.k;cam.position.set(v.at.x+Math.sin(v.yaw)*Math.cos(v.pit)*d,v.at.y+Math.sin(v.pit)*d,v.at.z+Math.cos(v.yaw)*Math.cos(v.pit)*d);cam.lookAt(v.at);cam.updateMatrixWorld()};v.cam3();
- let fr=0,pt=0,t0=0;v.draw=()=>{v.cam3();ren.info.reset();if(usePost()&&PO){v.px.foc=v.dist*v.k;PO.draw(s,cam,v.px)}else{ren.setRenderTarget(null);ren.render(s,cam)}
+ let fr=0,t0=0,h0=hid,bad=0;v.draw=()=>{v.cam3();ren.info.reset();if(sk++%3==0)ren.shadowMap.needsUpdate=true;if(usePost()&&PO){v.px.foc=v.dist*v.k;PO.draw(s,cam,v.px)}else{ren.setRenderTarget(null);ren.render(s,cam)}
   /* 連續偏慢時逐級降低特效，不中斷操作 */
-  if(hq&&tier>0){const n=performance.now();if(!t0||n-pt>3000){t0=n+1500;fr=0}pt=n;if(n>t0){fr++;if(n-t0>2600&&fr>4){const a=(n-t0)/fr;t0=n;fr=0;if(a>27){setTier(tier-1);t0=n+900;fit()}}}}};
- v.off=()=>{v.ro.disconnect();removeEventListener('pointerup',U);removeEventListener('pointercancel',U);s.traverse(m=>{m.geometry&&m.geometry.dispose();m.isInstancedMesh&&m.dispose();if(m.isPoints||m.userData.own)m.material.dispose()});sun.shadow.map&&sun.shadow.map.dispose();ren.domElement.remove()};return V=v}
+  if((hq||!pick)){const n=performance.now();if(!t0||h0!=hid){h0=hid;t0=n+800;fr=0}else if(n>t0){fr++;if(n-t0>1400&&fr>2){const a=(n-t0)/fr;t0=n;fr=0;if(hq&&tier>0){if(a>44){setTier(a>100?0:tier-1);t0=n+500;fit()}}else if(a>90&&!pick){if(++bad>1){flatten('這台裝置跑 3D 比較慢，已改用平面畫質');return}}else bad=0}}}};live(1);
+ v.off=()=>{v.ro.disconnect();removeEventListener('pointerup',U);removeEventListener('pointercancel',U);s.traverse(m=>{m.geometry&&m.geometry.dispose();m.isInstancedMesh&&m.dispose();if(m.isPoints||m.userData.own)m.material.dispose()});sun.shadow.map&&sun.shadow.map.dispose();v.tx&&v.tx.dispose();ren&&ren.domElement.remove();live(0)};return V=v}
 
 /* 山屋場景 */
 const SPOT=[{at:[-2.3,1.4,.4],dist:7.1,yaw:.12},{at:[2.1,1.5,.2],dist:7.1,yaw:-.1},{at:[-7.1,.98,1.6],dist:6.5,yaw:.15},{at:[7.3,1,1.6],dist:6.7,yaw:-.12},{at:[0,4.1,0],dist:7}];
@@ -690,7 +697,7 @@ function ladle3(host,el){const v=view(host,el,{at:[.35,1.95,0],dist:11,pit:.12,y
 
 /* 寢室 */
 function room3(host,el){const v=view(host,el,{at:[0,2.6,0],dist:11.6,pit:.1,yaw:.12,fov:32,lim:.55,sh:7.5,amb:2.5,sun:2.5,sunC:'#fff0dc',px:{ao:.55,aoR:.5,bloom:.3,vig:.2}});if(!v)return null;const s=v.s,c=.2,Z=1.6;
- const tx=new T3.DataTexture(new Uint8Array(44*26*4),44,26);tx.colorSpace=T3.SRGBColorSpace;tx.magFilter=tx.minFilter=T3.LinearFilter;const wall=M(new T3.PlaneGeometry(8.8,5.2),new T3.MeshBasicMaterial({map:tx}),0,2.6,-Z+.01,0);s.add(wall,bx(9.5,.24,3.7,'#c89a68',0,-.12,.05),bx(9.5,.24,3.7,'#6b2a20',0,5.33,.05),bx(.24,5.3,3.6,'#e9c795',-4.53,2.6,0),bx(.24,5.3,3.6,'#e9c795',4.53,2.6,0),bx(9.3,5.6,.1,'#6b2a20',0,2.6,-Z-.1),...[-3,-1,1,3].map(x=>bx(.16,.14,3.4,'#5d3820',x,5.18,0)),...[-4.47,4.47].map(x=>bx(.2,5.4,.2,'#5d3820',x,2.6,1.82)),bx(9.2,.2,.2,'#5d3820',0,5.32,1.86),bx(8.8,.1,.05,'#5d3820',0,.05,-Z+.05));{const L=[];for(const q of[-1,1])for(let i=0;i<8;i++)L.push([q*4.8,.25+i*.7,1.55+(i%2)*.1,1,Math.PI/2]);s.add(many(new T3.CylinderGeometry(.36,.36,.9,24),mat('#8c4a33',{fam:'bark'}),L),many(new T3.CylinderGeometry(.31,.33,.06,24),mat('#dfb27c',{fam:'wood'}),L.map(p=>[p[0],p[1],p[2]+.46,1,Math.PI/2])))}
+ const tx=new T3.DataTexture(new Uint8Array(44*26*4),44,26);tx.colorSpace=T3.SRGBColorSpace;tx.magFilter=tx.minFilter=T3.LinearFilter;v.tx=tx;const wall=M(new T3.PlaneGeometry(8.8,5.2),new T3.MeshBasicMaterial({map:tx}),0,2.6,-Z+.01,0);s.add(wall,bx(9.5,.24,3.7,'#c89a68',0,-.12,.05),bx(9.5,.24,3.7,'#6b2a20',0,5.33,.05),bx(.24,5.3,3.6,'#e9c795',-4.53,2.6,0),bx(.24,5.3,3.6,'#e9c795',4.53,2.6,0),bx(9.3,5.6,.1,'#6b2a20',0,2.6,-Z-.1),...[-3,-1,1,3].map(x=>bx(.16,.14,3.4,'#5d3820',x,5.18,0)),...[-4.47,4.47].map(x=>bx(.2,5.4,.2,'#5d3820',x,2.6,1.82)),bx(9.2,.2,.2,'#5d3820',0,5.32,1.86),bx(8.8,.1,.05,'#5d3820',0,.05,-Z+.05));{const L=[];for(const q of[-1,1])for(let i=0;i<8;i++)L.push([q*4.8,.25+i*.7,1.55+(i%2)*.1,1,Math.PI/2]);s.add(many(new T3.CylinderGeometry(.36,.36,.9,24),mat('#8c4a33',{fam:'bark'}),L),many(new T3.CylinderGeometry(.31,.33,.06,24),mat('#dfb27c',{fam:'wood'}),L.map(p=>[p[0],p[1],p[2]+.46,1,Math.PI/2])))}
  const w='#7a4b2b';[[2.5,-1.3],[4.25,-1.3],[2.5,1.1],[4.25,1.1]].forEach(([x,z])=>s.add(bx(.15,4.2,.15,w,x,2.1,z),sp(.1,w,x,4.26,z)));[[3.15,'#3e7f86','#d8892b'],[.75,'#b8503a','#2b3d4d']].forEach(([y,a,h])=>{s.add(bx(1.9,.14,2.5,w,3.38,y,-.1),bx(1.75,.2,.07,w,3.38,y+.22,1.1),rb(1.66,.16,2.3,.07,mat('#fbf3e6',{fam:'felt'}),3.38,y+.14,-.08),rb(1.72,.32,1.7,.15,mat(a,{fam:'rug'}),3.38,y+.3,.25),rb(1.74,.12,.28,.06,mat('#fff8ee',{fam:'felt'}),3.38,y+.42,-.55),rb(1.1,.2,.5,.1,mat('#ffffff',{fam:'felt'}),3.4,y+.3,-.95),sp(.24,mat('#f4c6a3',{roughness:.6}),3.4,y+.5,-.85));const q=M(new T3.SphereGeometry(.27,26,16,0,7,0,1.5),mat(h,{fam:'knit'}),3.4,y+.54,-.92);q.rotation.x=-.35;s.add(q,sp(.085,mat('#fff8ee',{fam:'knit'}),3.4,y+.83,-1.02))});
  s.add(...[-.2,.2].map(q=>limb([2.42,0,.6+q],[2.42,3.4,.6+q],.035,'#a86b3c')),...[0,1,2,3,4,5].map(i=>limb([2.42,.4+i*.5,.4],[2.42,.4+i*.5,.8],.028,'#a86b3c')),bx(3.4,.04,2,mat('#c93a22',{fam:'rug'}),.1,.03,.4,.012),rb(.16,.12,.36,.05,mat('#d8892b',{fam:'felt'}),1.75,.09,1.1),rb(.16,.12,.36,.05,mat('#d8892b',{fam:'felt'}),1.98,.09,1.16));bake(s,[wall]);sky3(s,{top:'#1c3440',bot:'#4a6a74'});
  const hx=-4.4+12.5*c,h3=grp(hx,0,0,rb(1.8,.55,1.1,.13,mat('#39474e',{roughness:.45}),0,0,0),rb(1.5,.42,.05,.05,'#1b2226',0,0,.54),...[0,1,2,3].map(i=>limb([-.66,.145-i*.098,.58],[.66,.145-i*.098,.58],.022,hot('#ff6a1c',1.8))),...[-1,1].map(q=>sp(.045,metal('#d8a24a'),q*.82,0,.56))),ic=grp(hx,0,0,rb(1.8,.55,1.1,.1,glassM('#bfeaff',.6,.98),0,0,0),rb(1.2,.3,.6,.12,mat('#ffffff',{transparent:true,opacity:.55}),.1,0,-.1),...[0,1,2,3,4,5].map(i=>limb([(h2(i,1)-.5)*1.3,-.18,.2],[(h2(i,2)-.5)*1.3,.18,-.2],.008,mat('#ffffff',{transparent:true,opacity:.7}))));const hl=new T3.PointLight('#ff8a3d',9,4.5);hl.position.set(0,.5,1.1);h3.add(hl);s.add(h3,ic);
@@ -726,12 +733,13 @@ function trek3(host,el){const v=view(host,el,{at:[.55,1.5,0],dist:9.2,pit:.15,ya
 
 /* ---------- 首頁 / 山屋 ---------- */
 const TASK=[['燙手的湯勺','廚房：湯勺沒碰到火，握把為什麼燙？'],['只有上鋪暖','寢室：暖爐開了，下鋪還是冷'],['臉熱背冷','火盆邊：熱是怎麼到臉上的？'],['保溫瓶的秘密','熱湯為什麼能放那麼久？'],['閣樓夜話','用證據回答登山客的疑問']];
-const open=i=>[()=>lab(0),()=>lab(1),()=>lab(2),()=>S.notes?flask():notes(),quiz][i]();
+const open=i=>prep([()=>lab(0),()=>lab(1),()=>lab(2),()=>S.notes?flask():notes(),quiz][i]);
+let bz=0;const prep=f=>{if(mode=='flat'){f();return}if(bz)return;bz=1;const s0=scr;toast('準備場景中…',1);setTimeout(()=>{bz=0;if(scr==s0){f();scrollTo(0,0)}clearTimeout(tT);tT=setTimeout(()=>{const e=$('#tst');if(e)e.className=''},250)},50)};
 const can=i=>i<3?(i==0||S.done[i-1]):(i==3?S.done[2]:S.done[3]);
 let arm=false;
 const bdg=()=>{const f=S.bd.f,L=[['c1',0,'只有兩次實驗',S.bd.q,S.bd.q?'已獲得':'用兩次實驗說服別人'],['c3',2,'閣樓明燈',f,f?'已獲得':'五個漏洞一次抓對']];return`<div class="bdg">${L.map(([i,k,n,y,d])=>`<button id="${i}" class="${y?'':'no'}"><i style="background-image:var(--badge_${k})"></i><span><b>${n}</b><small>${d}</small></span></button>`).join('')}</div>`};
 /* 封面 */
-function cover(){halt();scr='cover';const g=S.done.some(x=>x)||Object.keys(S.pred).length;app.innerHTML=`<div class="cover fit" style="--im:var(--coverw);--bg:linear-gradient(#103c55,#174a62 38%,#1c4152 62%,#4f5a72 80%,#8e8ca6)" role="img" aria-label="雪夜山屋插圖"><div class="wim"></div><div class="snow"></div><div class="t"><h1>寒夜山屋</h1><p class="role"><b>你是今晚的山屋值班員</b><span>寒流來襲，找出熱怎麼傳播，<br>讓大家暖和過夜。</span></p></div><button class="btn" id="st">開始遊戲</button></div>`;$('#st').onclick=()=>{sTap();home();scrollTo(0,0)}}
+function cover(){halt();scr='cover';const g=S.done.some(x=>x)||Object.keys(S.pred).length;app.innerHTML=`<div class="cover fit" style="--im:var(--coverw);--bg:linear-gradient(#103c55,#174a62 38%,#1c4152 62%,#4f5a72 80%,#8e8ca6)" role="img" aria-label="雪夜山屋插圖"><div class="wim"></div><div class="snow"></div><div class="t"><h1>寒夜山屋</h1><p class="role"><b>你是今晚的山屋值班員</b><span>寒流來襲，找出熱怎麼傳播，<br>讓大家暖和過夜。</span></p></div><button class="btn" id="st">開始遊戲</button></div>`;$('#st').onclick=()=>{sTap();prep(home);scrollTo(0,0)}}
 function home(){halt();scr='home';const n=S.done.indexOf(0),k=SK[S.done.reduce((a,b)=>a+b,0)];
 app.innerHTML=`<div class="hero ${mode=="flat"?"fl":""}" id="hero">${mode=="flat"?scene():""}<div class="ttl" style="--sk:${k[4]}"><h1>寒夜山屋</h1></div></div>
 <div class="under"><div class="in"><h2>${n<0?'值班完成':'今晚的值班工作'}</h2><p class="lead">${n<0?'天亮了，大家平安度過這一夜。':n==0?'寒流來襲，今晚由你值班。弄清楚熱怎麼走，才能讓大家暖和起來。':'山屋漸漸暖了，加油！'}</p><div class="tasks">${TASK.map((t,i)=>`<button class="task ${S.done[i]?'ok':i==n?'now':''}" data-i="${i}" ${can(i)?'':'disabled'} aria-label="${t[0]}，${S.done[i]?'完成，可再玩一次':can(i)?t[1]:'先完成前一項'}"><b>${t[0]}</b></button>`).join('')}</div>
@@ -770,7 +778,7 @@ const slip=key=>{const g=stg(key),m=MX[g];if(!m)return false;const n=S.ms[g]=(+S
  delete S.ms[g];if(g.startsWith('lab')){const k=+g[3];OBS[k].forEach((_,i)=>{const K=k+'-'+i,v=S.ob[k][i];if(v&&S.o1[K]==null)S.o1[K]=+(v==1);delete OW[K];delete S.lk[K]});S.ob[k]={};S.step[k]=0;delete S['ex'+k];NW='';if(k==0)S.log.a={v:10};else if(k==1)S.log.b={};else S.log.c=[]}
  else if(g=='flask'){S.soup.f={};S.soup.fl=0}else if(g=='quiz')S.qz=[];
  save();redo(g);return true};
-const toast=t=>{let e=$('#tst');if(!e){e=document.createElement('div');e.id='tst';e.setAttribute('role','status');document.body.append(e)}e.textContent=t;e.className='';void e.offsetWidth;e.className='on';clearTimeout(tT);tT=setTimeout(()=>e.className='',3200)};
+const toast=(t,i)=>{let e=$('#tst');if(!e){e=document.createElement('div');e.id='tst';e.setAttribute('role','status');document.body.append(e)}e.textContent=t;e.className='';void e.offsetWidth;e.className=i?'on inf':'on';clearTimeout(tT);tT=setTimeout(()=>e.className='',4200)};
 function redo(g){halt();scr='redo';RK=g;const e=$('#tst');if(e)e.className='';const i={flask:3,quiz:4}[g]??+g[3],f=g=='notes'?notes:()=>open(i);app.innerHTML=`<div class="wide book rdo"><h2>這一關要重新挑戰</h2><p class="fo">「${g=='notes'?'整理值班筆記':TASK[i][0]}」答錯 ${MX[g]} 次了。</p><p>${RT[g]}</p><div class="row"><button class="btn" id="rg">重新挑戰</button><button class="btn alt" id="hm">回山屋</button></div></div>`;scrollTo(0,0);$('#rg').onclick=()=>{sTap();f();scrollTo(0,0)};$('#hm').onclick=()=>{sTap();home();scrollTo(0,0)}}
 
 /* ---------- 共用元件 ---------- */
@@ -916,7 +924,7 @@ const ui=()=>{if(!p)return;const b=S.log.b,N=['暖爐放高處','暖爐放低處
 rec(1,s,rd,!pk&&!on?'每種做法都比較「上方」和「下方」的溫度，和起始的 15°C 差多少。':kind=='heat'?'紅色是較熱的空氣。看它往哪裡走，「下方」有沒有變暖。':'藍色是較冷的空氣。看它往哪裡走，「上方」有沒有變冷。',ui);
 p.innerHTML=(on?nowp('實驗中，看畫面。'):s=='do'?nowp(fr?`這次做：${nm()}。`:'選一種做法。')+`<div class="row one b4">${N.map((x,i)=>`<button class="chip ${b[x]?'':'yet'}" data-b="${i}" aria-pressed="${!!pk&&nm()==x}">${x}</button>`).join('')}</div>${m?`<span class="small">四種都要試，已做 ${m} 種</span>`:''}`:s=='end'?nowp('觀察完成。')+dat(logTable(1)):dat(logTable(1)))+(s=='end'?'<div><button class="btn" id="nx">我有想法了</button></div>':'')+reb(s,re)+'<button class="btn" id="go" hidden>開始實驗</button>';
 p.querySelectorAll('.chip').forEach(x=>x.onclick=()=>{sTap();const i=+x.dataset.b;kind=i<2?'heat':'ice';hi=i%2==0;R=new Room(kind,hi);dots=mk();pick();pk=true;ui()});if($('#re'))$('#re').onclick=()=>{sTap();NW='';re=!re;pk=false;ui()};p.querySelector('#go').onclick=()=>{sTap();R=new Room(kind,hi);dots=mk();pick();on=true;ui()};if($('#nx'))$('#nx').onclick=next;cue(on,fr,'開始實驗');$('#go').hidden=true};
-let acc=0;ui();run(dt=>{if(on){acc+=dt;let n=0;while(acc>=1/120&&n++<6){acc-=1/120;R.step(1/60)}if(n>6)acc=0;const go=o=>R.move(o,dt*2);dots.forEach(go);if(tr){go(tr);trail.push([tr.x,tr.y]);if(trail.length>420)trail.shift()}
+let acc=0;ui();run(dt=>{if(on){acc+=dt;let n=0;while(acc>=1/120&&n++<12){acc-=1/120;R.step(1/60)}if(n>12)acc=0;const go=o=>R.move(o,dt*2);dots.forEach(go);if(tr){go(tr);trail.push([tr.x,tr.y]);if(trail.length>420)trail.shift()}
  if(R.t>=30){if(p){on=false;re=pk=false;S.log.b[nm()]=[R.up,R.low];save();sOk();ui()}else{R=new Room(kind,hi);dots=mk();pick()}}}
  if(V3){V3.up(R,dots,tr,trail,kind,hi);c.clearRect(0,0,LW,LH);const a=V3.proj(.6,4.7,1.6),b=V3.proj(.6,.45,1.6);G.pill('上方 '+R.up.toFixed(0)+'°C',a[0],a[1],'center');G.pill('下方 '+R.low.toFixed(0)+'°C',b[0],b[1],'center');return}
  const D=im.data;for(let j=0;j<26;j++)for(let i=0;i<44;i++){const h=heat(.36+(R.T[i+1+46*(j+1)]-15)/38),k=4*(i+44*j);D[k]=h[0];D[k+1]=h[1];D[k+2]=h[2];D[k+3]=255}sc.putImageData(im,0,0);
@@ -1062,8 +1070,8 @@ window.claude?.hot?.snapshot?.(()=>({S,scr}));
 const go=s=>{/^lab\d$/.test(s)?lab(+s[3]):s=='notes'?notes():s=='soup'||s=='flask'?flask():s=='chal'?chal():s=='quiz'?quiz():s=='report'?report():s=='win'?win(WK):s=='redo'&&RK?redo(RK):s=='cover'?cover():home()};
 function again(){halt();go(scr);qlab()}
 const QN={high:'高',eco:'省電',flat:'平面'},qlab=()=>$('#bQ').textContent='畫質：'+QN[mode];
-$('#bQ').onclick=()=>{mode={high:'eco',eco:'flat',flat:T3?'high':'flat'}[mode];if(mode=='high')setTier(3);try{localStorage.setItem(QK,mode)}catch(e){}again()};
-const start=d=>{try{load(JSON.parse(localStorage.getItem(KEY)))}catch(e){}if(d&&d.S)load(d.S);go(d&&d.scr||'cover');qlab()};
+$('#bQ').onclick=()=>{mode={high:'eco',eco:'flat',flat:T3?'high':'flat'}[mode];if(mode=='high')setTier(T0);setQ(mode);pick=1;try{localStorage.setItem('heat-hut-pick',1)}catch(e){}again()};
+const start=d=>{try{load(JSON.parse(localStorage.getItem(KEY)))}catch(e){}if(d&&d.S)load(d.S);go(d&&d.scr||'cover');qlab();if(note)toast(note)};
 Promise.race([Promise.all(['500','700','900'].map(w=>document.fonts.load(w+' 20px HutRound','山屋'))),new Promise(r=>setTimeout(r,2500))]).catch(()=>{}).then(()=>{window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data)});
 }
 </script>
